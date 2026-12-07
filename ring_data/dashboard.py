@@ -5,6 +5,9 @@ network, nothing leaves the laptop. Rebuild it after every sync.
 
 Resting HR (our definition): the lowest 30-minute average heart rate between
 00:00 and 08:00 local time, from at least 4 readings in that 30-minute window.
+
+A night belongs to the day you wake up. Asleep = light + deep + REM (not awake).
+Overnight SpO2 = mean of the hourly (low+high)/2 values inside the sleep session.
 """
 
 import json
@@ -54,6 +57,13 @@ def load() -> dict:
     except sqlite3.OperationalError:
         battery = None
     last_sync = con.execute("SELECT max(timestamp) FROM syncs").fetchone()[0]
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    sessions = [(parse_ts(s), parse_ts(e)) for s, e in con.execute(
+        "SELECT start, end FROM sleep_sessions ORDER BY start")] if "sleep_sessions" in tables else []
+    stages = [(parse_ts(s), m, st, parse_ts(ss)) for s, m, st, ss in con.execute(
+        "SELECT start, minutes, stage, session_start FROM sleep_stages ORDER BY start")] if "sleep_stages" in tables else []
+    spo2 = [(parse_ts(h), (lo + hi) / 2, lo) for h, lo, hi in con.execute(
+        "SELECT hour, low, high FROM spo2_hourly")] if "spo2_hourly" in tables else []
     con.close()
 
     today = datetime.now(TZ).date()
@@ -68,6 +78,24 @@ def load() -> dict:
         steps_by_day[t.date()] += s
         dist_by_day[t.date()] += d
 
+    nights: dict[date, dict] = {}
+    for start, end in sessions:
+        own = [(s, m, st) for s, m, st, ss in stages if ss == start]
+        mins = defaultdict(int)
+        for _, m, st in own:
+            mins[st] += m
+        ox = [(v, lo) for h, v, lo in spo2 if start - timedelta(minutes=59) <= h < end]
+        night = nights.setdefault(end.date(), {"asleep": 0, "deep": 0, "light": 0, "rem": 0, "awake": 0,
+                                               "bed": start.isoformat(timespec="minutes"), "stages": []})
+        for k in ("deep", "light", "rem", "awake"):
+            night[k] += mins[k]
+        night["asleep"] += mins["deep"] + mins["light"] + mins["rem"]
+        night["wake"] = end.isoformat(timespec="minutes")
+        night["stages"] += [[s.isoformat(timespec="minutes"), m, st] for s, m, st in own]
+        if ox:
+            night["spo2"] = round(sum(v for v, _ in ox) / len(ox), 1)
+            night["spo2Low"] = min(lo for _, lo in ox)
+
     days = []
     for i in range(DAYS_SHOWN):
         d = first_day + timedelta(days=i)
@@ -81,6 +109,7 @@ def load() -> dict:
             "readings": len(vals),
             "steps": steps_by_day.get(d, 0) if d in steps_by_day else None,
             "km": round(dist_by_day[d] / 1000, 2) if d in dist_by_day else None,
+            "sleep": {k: v for k, v in nights[d].items() if k != "stages"} if d in nights else None,
         })
 
     hr_since = datetime.now(TZ) - timedelta(days=HR_DAYS_SHOWN)
@@ -93,6 +122,7 @@ def load() -> dict:
                     "at": parse_ts(battery[0]).isoformat(timespec="minutes")} if battery else None,
         "latestHr": {"bpm": hr[-1][1], "at": hr[-1][0].isoformat(timespec="minutes")} if hr else None,
         "days": days,
+        "lastNight": ({"date": max(nights).isoformat(), **nights[max(nights)]} if nights else None),
         "hr": hr_points,
     }
 

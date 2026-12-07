@@ -15,6 +15,10 @@
   --text-secondary: #666666;
   --series-1: #257de0;
   --warning: #b86e00;
+  --stage-deep: #257de0;
+  --stage-light: #00b894;
+  --stage-rem: #6a4ce2;
+  --stage-awake: #f47230;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -27,6 +31,10 @@
     --text-secondary: #9c9c9c;
     --series-1: #338ced;
     --warning: #e0a030;
+    --stage-deep: #338ced;
+    --stage-light: #00a888;
+    --stage-rem: #9887ef;
+    --stage-awake: #e76624;
   }
 }
 * { box-sizing: border-box; }
@@ -47,7 +55,7 @@ h1 { font-size: 20px; font-weight: 600; margin: 0; }
 .tile .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .tile .value small { font-size: 14px; font-weight: 400; color: var(--text-secondary); margin-left: 3px; }
 .tile .sub { color: var(--text-secondary); font-size: 12px; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 .card { padding: 16px 18px 12px; margin-bottom: 16px; position: relative; }
 .card h2 { font-size: 15px; font-weight: 600; margin: 0; }
 .card .desc { color: var(--text-secondary); font-size: 12px; margin: 2px 0 8px; }
@@ -69,6 +77,10 @@ th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--gri
 th:first-child, td:first-child { text-align: left; }
 th { color: var(--text-secondary); font-weight: 500; }
 .note { color: var(--text-secondary); font-size: 12px; margin-top: 20px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-secondary); margin: 4px 0 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.sub-h { font-size: 13px; font-weight: 600; margin: 14px 0 0; }
+.sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
 </style>
 </head>
 <body>
@@ -79,6 +91,16 @@ th { color: var(--text-secondary); font-weight: 500; }
   </header>
 
   <section class="tiles" id="tiles"></section>
+
+  <div class="card">
+    <h2>Sleep</h2>
+    <div class="desc">Stages as the ring estimates them. Treat deep and REM as rough; the trend matters more than one night.</div>
+    <div class="legend" id="stageLegend"></div>
+    <div class="sub-h" id="nightTitle">Last night</div>
+    <div id="hypnogram"></div>
+    <div class="sub-h">Last 30 nights</div>
+    <div id="nightsChart"></div>
+  </div>
 
   <div class="card">
     <div class="card-head">
@@ -101,6 +123,11 @@ th { color: var(--text-secondary); font-weight: 500; }
       <div id="restChart"></div>
     </div>
     <div class="card">
+      <h2>Overnight SpO2</h2>
+      <div class="desc">Average blood oxygen during sleep. Last 30 nights.</div>
+      <div id="spo2Chart"></div>
+    </div>
+    <div class="card">
       <h2>Steps</h2>
       <div class="desc">Daily total. Last 30 days.</div>
       <div id="stepsChart"></div>
@@ -114,7 +141,7 @@ th { color: var(--text-secondary); font-weight: 500; }
     </details>
   </div>
 
-  <p class="note">Built from the local database on this laptop. Nothing here leaves the machine. Sleep and SpO2 history are not read from the ring yet.</p>
+  <p class="note">Built from the local database on this laptop. Nothing here leaves the machine.</p>
 </div>
 
 <script>
@@ -126,6 +153,14 @@ const fmtDay = (d) => d.toLocaleDateString("en-GB", { weekday: "short", day: "nu
 const fmtDayShort = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const parseDay = (s) => new Date(s + "T12:00:00");
 const nf = new Intl.NumberFormat("en-GB");
+const hm = (min) => `${Math.floor(min / 60)}h ${String(Math.round(min % 60)).padStart(2, "0")}m`;
+const STAGES = [ // bottom → top in the stacked bars
+  ["deep", "Deep", "var(--stage-deep)"],
+  ["light", "Light", "var(--stage-light)"],
+  ["rem", "REM", "var(--stage-rem)"],
+  ["awake", "Awake", "var(--stage-awake)"],
+];
+DATA.days.forEach((d) => { d.spo2 = d.sleep && d.sleep.spo2 != null ? d.sleep.spo2 : null; });
 
 function el(tag, attrs = {}, parent) {
   const e = document.createElementNS(NS, tag);
@@ -155,7 +190,12 @@ function ago(iso) {
   const lastRest = [...days].reverse().find((d) => d.resting != null);
   const restVals = days.map((d) => d.resting).filter((v) => v != null);
   const restAvg = restVals.length ? restVals.reduce((a, b) => a + b, 0) / restVals.length : null;
+  const ln = DATA.lastNight;
   const tiles = [
+    ["Sleep last night", ln ? hm(ln.asleep) : "–", "",
+      ln ? `${fmtTime(new Date(ln.bed))} → ${fmtTime(new Date(ln.wake))} · deep ${hm(ln.deep)}` : "Wear the ring tonight, sync in the morning"],
+    ["SpO2 overnight", ln && ln.spo2 != null ? ln.spo2.toFixed(0) : "–", "%",
+      ln && ln.spo2Low != null ? `Lowest hour ${ln.spo2Low}%` : "Needs a night of data"],
     ["Resting HR", lastRest ? Math.round(lastRest.resting) : "–", "bpm",
       lastRest ? `${fmtDay(parseDay(lastRest.date))}${restAvg ? ` · 30-day avg ${Math.round(restAvg)}` : ""}` : "Needs a night of data"],
     ["Latest HR", DATA.latestHr ? DATA.latestHr.bpm : "–", "bpm",
@@ -270,10 +310,10 @@ document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("clic
 }));
 
 // ---------- daily charts (shared x = days) ----------
-function dayChart(box, key, kind, fmt, unit) {
+function dayChart(box, key, kind, fmt, unit, emptyMsg) {
   const days = DATA.days;
   const vals = days.map((d) => d[key]).filter((v) => v != null);
-  if (!vals.length) return empty(box, kind === "bar" ? "No step data yet." : "Needs at least one night wearing the ring.");
+  if (!vals.length) return empty(box, emptyMsg);
   const f = frame(box, 200);
   const lo0 = kind === "bar" ? 0 : Math.min(...vals) - 3, hi0 = Math.max(...vals) + (kind === "bar" ? 0 : 3);
   const ticks = niceTicks(lo0, hi0);
@@ -323,20 +363,108 @@ function dayChart(box, key, kind, fmt, unit) {
   hit.addEventListener("pointerleave", () => { hl.setAttribute("visibility", "hidden"); f.tip.style.display = "none"; });
 }
 
+// ---------- sleep ----------
+$("stageLegend").innerHTML = STAGES.map(([, label, color]) => `<span><i style="background:${color}"></i>${label}</span>`).join("");
+
+function drawHypnogram() {
+  const box = $("hypnogram"), ln = DATA.lastNight;
+  if (!ln || !ln.stages.length) return empty(box, "No sleep recorded yet. Wear the ring tonight and sync in the morning.");
+  $("nightTitle").textContent = `Last night · ${fmtDay(parseDay(ln.date))} · ${hm(ln.asleep)} asleep`;
+  const f = frame(box, 150);
+  f.m.l = 52; f.iw = f.W - f.m.l - f.m.r;
+  const t0 = +new Date(ln.bed), t1 = +new Date(ln.wake);
+  const x = (t) => f.m.l + ((t - t0) / (t1 - t0)) * f.iw;
+  const rows = ["awake", "rem", "light", "deep"];
+  const rh = f.ih / rows.length;
+  rows.forEach((key, r) => {
+    const st = STAGES.find((s) => s[0] === key);
+    el("text", { x: f.m.l - 8, y: f.m.t + rh * r + rh / 2 + 4, "text-anchor": "end" }, f.svg).textContent = st[1];
+    el("line", { x1: f.m.l, x2: f.W - f.m.r, y1: f.m.t + rh * (r + 1), y2: f.m.t + rh * (r + 1), class: "gridline" }, f.svg);
+  });
+  const step = 2 * 36e5, first = new Date(t0); first.setMinutes(0, 0, 0); first.setHours(first.getHours() + 1);
+  for (let t = +first; t < t1; t += step)
+    el("text", { x: x(t), y: f.H - 6, "text-anchor": "middle" }, f.svg).textContent = fmtTime(new Date(t));
+  const blocks = ln.stages.map(([start, min, key]) => {
+    const s = +new Date(start), r = rows.indexOf(key), st = STAGES.find((q) => q[0] === key) || STAGES[1];
+    const rect = el("rect", { x: x(s), y: f.m.t + rh * Math.max(r, 0) + 2, width: Math.max(x(s + min * 6e4) - x(s) - 1, 1),
+      height: rh - 4, rx: 3, fill: st[2] }, f.svg);
+    return { s, e: s + min * 6e4, min, st, rect };
+  });
+  const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.iw, height: f.ih, fill: "transparent" }, f.svg);
+  const scale = () => f.W / f.svg.getBoundingClientRect().width;
+  hit.addEventListener("pointermove", (e) => {
+    const px = (e.clientX - f.svg.getBoundingClientRect().left) * scale();
+    const t = t0 + ((px - f.m.l) / f.iw) * (t1 - t0);
+    const b = blocks.find((q) => t >= q.s && t < q.e);
+    if (!b) { f.tip.style.display = "none"; return; }
+    const s = 1 / scale();
+    showTip(f, x((b.s + b.e) / 2) * s, +b.rect.getAttribute("y") * s,
+      `<span class="sw" style="background:${b.st[2]}"></span><b>${b.st[1]}</b> ${b.min} min<br>${fmtTime(new Date(b.s))}–${fmtTime(new Date(b.e))}`);
+  });
+  hit.addEventListener("pointerleave", () => { f.tip.style.display = "none"; });
+}
+
+function drawNights() {
+  const box = $("nightsChart"), days = DATA.days;
+  if (!days.some((d) => d.sleep)) return empty(box, "No nights recorded yet.");
+  const f = frame(box, 210);
+  const total = (d) => (d.sleep ? STAGES.reduce((a, [k]) => a + d.sleep[k], 0) : 0);
+  const ticks = niceTicks(0, Math.max(...days.map(total)) / 60, 4);
+  const hi = ticks[ticks.length - 1];
+  const y = (h) => f.m.t + f.ih - (h / hi) * f.ih;
+  yAxis(f, ticks, y, (v) => `${v}h`);
+  const band = f.iw / days.length, bw = Math.max(Math.min(band - 2, 18), 2);
+  const x = (i) => f.m.l + band * i + band / 2;
+  days.forEach((d, i) => {
+    if (i % 7 === (days.length - 1) % 7)
+      el("text", { x: x(i), y: f.H - 6, "text-anchor": "middle" }, f.svg).textContent = fmtDayShort(parseDay(d.date));
+    if (!d.sleep) return;
+    let acc = 0;
+    const segs = STAGES.filter(([k]) => d.sleep[k] > 0);
+    segs.forEach(([k, , color], j) => {
+      const y0 = y(acc / 60), y1 = y((acc + d.sleep[k]) / 60);
+      acc += d.sleep[k];
+      const top = j === segs.length - 1, r = top ? Math.min(4, bw / 2, y0 - y1) : 0;
+      const gap = j > 0 ? 2 : 0; // 2px surface gap between stacked segments
+      const yb = y0 - gap, yt = y1;
+      if (yb - yt <= 0) return;
+      el("path", { fill: color, d: `M${x(i) - bw / 2},${yb}V${yt + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${yb}Z` }, f.svg);
+    });
+  });
+  const hl = el("rect", { y: f.m.t, height: f.ih, width: band, fill: "var(--grid)", opacity: 0.6, visibility: "hidden" }, f.svg);
+  f.svg.insertBefore(hl, f.svg.querySelector("path"));
+  const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.iw, height: f.ih, fill: "transparent" }, f.svg);
+  const scale = () => f.W / f.svg.getBoundingClientRect().width;
+  hit.addEventListener("pointermove", (e) => {
+    const px = (e.clientX - f.svg.getBoundingClientRect().left) * scale();
+    const i = Math.min(days.length - 1, Math.max(0, Math.floor((px - f.m.l) / band)));
+    const d = days[i], s = 1 / scale();
+    hl.setAttribute("x", f.m.l + band * i); hl.setAttribute("visibility", "visible");
+    showTip(f, x(i) * s, (d.sleep ? y(total(d) / 60) : f.m.t + f.ih / 2) * s, d.sleep
+      ? `<b>${hm(d.sleep.asleep)}</b> asleep · ${fmtDay(parseDay(d.date))}<br>` +
+        [...STAGES].reverse().map(([k, l, c]) => `<span class="sw" style="background:${c}"></span>${l} ${hm(d.sleep[k])}`).join("<br>")
+      : `No data<br>${fmtDay(parseDay(d.date))}`);
+  });
+  hit.addEventListener("pointerleave", () => { hl.setAttribute("visibility", "hidden"); f.tip.style.display = "none"; });
+}
+
 // ---------- table ----------
 function table() {
-  const rows = [...DATA.days].reverse().filter((d) => d.readings || d.steps != null);
+  const rows = [...DATA.days].reverse().filter((d) => d.readings || d.steps != null || d.sleep);
   if (!rows.length) return empty($("table"), "No data yet.");
   const c = (v, f = (x) => x) => (v == null ? "–" : f(v));
-  $("table").innerHTML = `<table><thead><tr><th>Day</th><th>Resting HR</th><th>Min</th><th>Avg</th><th>Max</th><th>HR readings</th><th>Steps</th><th>Km</th></tr></thead><tbody>${
-    rows.map((d) => `<tr><td>${fmtDay(parseDay(d.date))}</td><td>${c(d.resting, Math.round)}</td><td>${c(d.min)}</td><td>${c(d.avg)}</td><td>${c(d.max)}</td><td>${d.readings}</td><td>${c(d.steps, (v) => nf.format(v))}</td><td>${c(d.km, (v) => v.toFixed(1))}</td></tr>`).join("")
+  $("table").innerHTML = `<table><thead><tr><th>Day</th><th>Asleep</th><th>Deep</th><th>Light</th><th>REM</th><th>Awake</th><th>Bed</th><th>Wake</th><th>SpO2</th><th>Resting HR</th><th>Min</th><th>Avg</th><th>Max</th><th>HR readings</th><th>Steps</th><th>Km</th></tr></thead><tbody>${
+    rows.map((d) => `<tr><td>${fmtDay(parseDay(d.date))}</td>${d.sleep ? ["asleep", "deep", "light", "rem", "awake"].map((k) => `<td>${hm(d.sleep[k])}</td>`).join("") + `<td>${fmtTime(new Date(d.sleep.bed))}</td><td>${fmtTime(new Date(d.sleep.wake))}</td>` : "<td>–</td>".repeat(7)}<td>${c(d.spo2, (v) => v.toFixed(0) + "%")}</td><td>${c(d.resting, Math.round)}</td><td>${c(d.min)}</td><td>${c(d.avg)}</td><td>${c(d.max)}</td><td>${d.readings}</td><td>${c(d.steps, (v) => nf.format(v))}</td><td>${c(d.km, (v) => v.toFixed(1))}</td></tr>`).join("")
   }</tbody></table>`;
 }
 
 function drawAll() {
+  drawHypnogram();
+  drawNights();
   drawHr();
-  dayChart($("restChart"), "resting", "line", (v) => Math.round(v), "bpm");
-  dayChart($("stepsChart"), "steps", "bar", (v) => nf.format(v), "steps");
+  dayChart($("restChart"), "resting", "line", (v) => Math.round(v), "bpm", "Needs at least one night wearing the ring.");
+  dayChart($("spo2Chart"), "spo2", "line", (v) => v.toFixed(1), "%", "Needs a night of data. Automatic SpO2 was switched on 7 Dec.");
+  dayChart($("stepsChart"), "steps", "bar", (v) => nf.format(v), "steps", "No step data yet.");
 }
 drawAll();
 table();

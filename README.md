@@ -1,6 +1,6 @@
 # One ring to rule them all
 
-Pull health data off my Colmi R02 smart ring over Bluetooth, keep it in a local SQLite file, and show it on a local dashboard. No vendor app, no cloud. Feeds the weekly reviews in my Obsidian vault (`Life 2.0/Health and fitness/Project - Ring data to vault.md`).
+Pull sleep, heart rate, SpO2 and steps off my Colmi R02 smart ring over Bluetooth, keep it in a local SQLite file, and show it on a local dashboard. No vendor app, no cloud. Feeds the weekly reviews in my Obsidian vault (`Life 2.0/Health and fitness/Project - Ring data to vault.md`).
 
 Built on the community client [colmi_r02_client](https://github.com/tahnok/colmi_r02_client), pinned to commit `19e70aa` (newer than the PyPI release: it adds steps and SQLite sync).
 
@@ -25,17 +25,20 @@ Rules:
 
 | Metric | Source | Notes |
 |---|---|---|
+| Sleep | Ring's sleep history: session + stages (deep, light, REM, awake) | Via the ring's second ("big data") service; see `ring_data/bigdata.py` |
+| Overnight SpO2 | Ring's hourly SpO2 history (low/high) | Needs automatic SpO2 on the ring (`RingClient.spo2_auto(True)`, set 2026-12-07) |
 | Heart rate | Ring's log, every 5 min | Interval set on 2026-12-07 (`set_heart_rate_log_settings`) |
 | Resting HR | Derived | Lowest 30-min average between 00:00 and 08:00 local time, from ≥ 4 readings |
 | Steps, distance | Ring's log, 15-min buckets | |
 | Battery | Read at each sync | Our own `battery_log` table |
-| Sleep, SpO2 history | Not yet | The client doesn't read these. Gadgetbridge's Colmi code shows the protocol; a candidate next step |
 
 The ring stores time in UTC (each sync sets its clock to UTC). The dashboard shows Europe/Stockholm time.
 
 ## Files
 
 - `ring_data/connect.py`: `PatientClient`. Finds the ring by its advertised name (set `RING_ADDRESS` to pin one). The stock client fails with `BleakDeviceNotFoundError` on this ring: it skips the scan and its connect timeout is too short. This scans first and allows 45 s.
+- `ring_data/bigdata.py`: `RingClient`. Sleep and SpO2 history over the ring's second BLE service (`DE5BF728-…`), which `colmi_r02_client` doesn't use. Protocol and parsing ported from [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge)'s Yawell/Colmi ring support. Also reads/sets automatic SpO2.
+- `tests/`: parser tests (`.venv/bin/python -m unittest`).
 - `ring_data/sync.py`: pulls data since the last sync (or 7 days back the first time) into `data/ring.sqlite`.
 - `ring_data/dashboard.py` + `dashboard_template.html`: builds `data/dashboard.html`, one static file with the data embedded. No server, no network. `RING_DB` / `RING_OUT` override the paths (handy for testing).
 - `data/`: git-ignored. Health data never goes in git or the vault.
