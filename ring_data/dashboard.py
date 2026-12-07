@@ -24,15 +24,17 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DB_PATH = Path(os.environ.get("RING_DB", DATA_DIR / "ring.sqlite"))
 OUT_PATH = Path(os.environ.get("RING_OUT", DATA_DIR / "dashboard.html"))
 TEMPLATE = Path(__file__).resolve().parent / "dashboard_template.html"
-TZ = ZoneInfo("Europe/Stockholm")
+from ring_data.ringtime import TZ
 DAYS_SHOWN = 30
 HR_DAYS_SHOWN = 7
 
 
-def parse_ts(value: str) -> datetime:
+def parse_ts(value: str, ring_wall: bool = False) -> datetime:
+    """ring_wall: naive values from the upstream tables are the ring's Stockholm wall time.
+    Otherwise naive means real UTC (the syncs table); aware values are taken as they are."""
     ts = datetime.fromisoformat(value)
-    if ts.tzinfo is None:  # upstream stores naive UTC
-        ts = ts.replace(tzinfo=ZoneInfo("UTC"))
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=TZ if ring_wall else ZoneInfo("UTC"))
     return ts.astimezone(TZ)
 
 
@@ -50,8 +52,8 @@ def resting_hr(readings: list[tuple[datetime, int]]) -> float | None:
 
 def load() -> dict:
     con = sqlite3.connect(DB_PATH)
-    hr = [(parse_ts(t), v) for t, v in con.execute("SELECT timestamp, reading FROM heart_rates ORDER BY timestamp")]
-    sport = [(parse_ts(t), s, d) for t, s, d in con.execute("SELECT timestamp, steps, distance FROM sport_details")]
+    hr = [(parse_ts(t, ring_wall=True), v) for t, v in con.execute("SELECT timestamp, reading FROM heart_rates ORDER BY timestamp")]
+    sport = [(parse_ts(t, ring_wall=True), s, d) for t, s, d in con.execute("SELECT timestamp, steps, distance FROM sport_details")]
     try:
         battery = con.execute("SELECT timestamp, level, charging FROM battery_log ORDER BY timestamp DESC LIMIT 1").fetchone()
     except sqlite3.OperationalError:

@@ -32,7 +32,7 @@ Rules:
 | Steps, distance | Ring's log, 15-min buckets | |
 | Battery | Read at each sync | Our own `battery_log` table |
 
-The ring stores time in UTC (each sync sets its clock to UTC). The dashboard shows Europe/Stockholm time.
+The ring's clock runs on Stockholm time (each sync sets it), the same as Gadgetbridge and QRing do, so switching between phone and laptop doesn't shift it. The upstream client assumes UTC; `ring_data/ringtime.py` handles the difference.
 
 ## Files
 

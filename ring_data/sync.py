@@ -3,7 +3,7 @@
 Heart rate (5-min log) and steps/calories/distance (15-min buckets) use the
 upstream colmi_r02_client schema. Sleep, SpO2 and battery go into our own
 tables (see bigdata.py for sleep and SpO2). After the
-pull, the ring's clock is set to UTC (the ring stores everything in UTC).
+pull, the ring's clock is set to Stockholm time (see ringtime.py).
 
 The ring keeps a limited history, so sync at least every few days.
 """
@@ -17,14 +17,16 @@ from colmi_r02_client import db
 from sqlalchemy import func, select
 
 from ring_data.bigdata import RingClient, SleepSession, Spo2Hour
+from ring_data.ringtime import real_to_ring, ring_now, wall_to_real
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DB_PATH = DATA_DIR / "ring.sqlite"
 FIRST_SYNC_DAYS = 7
 
 
-def iso(ts: datetime) -> str:
-    return ts.astimezone(timezone.utc).isoformat(timespec="seconds")
+def iso(ring_ts: datetime) -> str:
+    """Ring time → real UTC ISO string."""
+    return wall_to_real(ring_ts).astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
 def store_sleep(sessions: list[SleepSession]) -> None:
@@ -73,12 +75,12 @@ def log_battery(level: int, charging: bool) -> None:
 
 async def sync() -> None:
     DATA_DIR.mkdir(exist_ok=True)
-    end = datetime.now(timezone.utc)
+    end = ring_now()
     with db.get_db_session(DB_PATH) as session:
         client = RingClient()
         last = session.scalars(select(func.max(db.Sync.timestamp))).one_or_none()  # one ring per database
         # Re-read the day of the last sync too: it was only partly filled then.
-        start = (last - timedelta(days=1)) if last else end - timedelta(days=FIRST_SYNC_DAYS)
+        start = (real_to_ring(last.replace(tzinfo=last.tzinfo or timezone.utc)) - timedelta(days=1)) if last else end - timedelta(days=FIRST_SYNC_DAYS)
         print(f"Connecting to the ring… (syncing {start:%Y-%m-%d} → {end:%Y-%m-%d})")
         async with client:
             battery = await client.get_battery()
@@ -86,7 +88,7 @@ async def sync() -> None:
             db.full_sync(session, data)
             sleep = await client.get_sleep()
             spo2 = await client.get_spo2()
-            await client.set_time(datetime.now(timezone.utc))
+            await client.set_time(ring_now())
     log_battery(battery.battery_level, battery.charging)
     store_sleep(sleep)
     store_spo2(spo2)

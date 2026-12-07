@@ -14,6 +14,10 @@ import os
 from bleak import BleakClient, BleakScanner
 from colmi_r02_client.client import Client
 
+from ring_data import ringtime
+
+ringtime.install()
+
 NAME_PREFIXES = ("COLMI", "R02", "R03", "R06", "R09", "R10")
 
 

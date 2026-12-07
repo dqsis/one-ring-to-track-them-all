@@ -7,7 +7,7 @@ below are ported from Gadgetbridge's Yawell/Colmi ring support
 (codeberg.org/Freeyourgadget/Gadgetbridge, YawellRingDeviceSupport and
 YawellRingPacketHandler), with bytes read unsigned.
 
-Times from the ring are in the ring's clock, which sync.py keeps on UTC.
+Times from the ring are ring time: Stockholm wall time labelled UTC (see ringtime.py).
 """
 
 import asyncio
@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from colmi_r02_client.packet import make_packet
 
 from ring_data.connect import PatientClient
+from ring_data.ringtime import ring_now
 
 logger = logging.getLogger(__name__)
 
@@ -148,10 +149,10 @@ class RingClient(PatientClient):
             logger.info("Skipping big-data packet of type %#x", packet[1])
 
     async def get_sleep(self) -> list[SleepSession]:
-        return parse_sleep(await self._big_data(BIG_DATA_SLEEP), datetime.now(timezone.utc))
+        return parse_sleep(await self._big_data(BIG_DATA_SLEEP), ring_now())
 
     async def get_spo2(self) -> list[Spo2Hour]:
-        return parse_spo2(await self._big_data(BIG_DATA_SPO2), datetime.now(timezone.utc))
+        return parse_spo2(await self._big_data(BIG_DATA_SPO2), ring_now())
 
     async def spo2_auto(self, enable: bool | None = None, timeout: float = 10) -> bool:
         """Read (enable=None) or set automatic SpO2 measurement. Returns the ring's answer."""
