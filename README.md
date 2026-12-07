@@ -1,4 +1,4 @@
-# One ring to rule them all
+# One ring to track them all
 
 Pull sleep, heart rate, SpO2 and steps off my Colmi R02 smart ring over Bluetooth, keep it in a local SQLite file, and show it on a local dashboard. No vendor app, no cloud. Feeds the weekly reviews in my Obsidian vault (`Life 2.0/Health and fitness/Project - Ring data to vault.md`).
 
