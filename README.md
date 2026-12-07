@@ -27,8 +27,8 @@ Rules:
 |---|---|---|
 | Sleep | Ring's sleep history: session + stages (deep, light, REM, awake) | Via the ring's second ("big data") service; see `ring_data/bigdata.py` |
 | Overnight SpO2 | Ring's hourly SpO2 history (low/high) | Needs automatic SpO2 on the ring (`RingClient.spo2_auto(True)`, set 2026-12-07) |
-| Heart rate | Ring's log, every 5 min | Interval set on 2026-12-07 (`set_heart_rate_log_settings`) |
-| Resting HR | Derived | Lowest 30-min average between 00:00 and 08:00 local time, from ≥ 4 readings |
+| Heart rate | Ring's log, every 15 min | Interval set in QRing to save battery (2026-12-07). `set_heart_rate_log_settings` can change it from the laptop |
+| Resting HR | Derived | Lowest 60-min average between 00:00 and 08:00 local time, from ≥ 3 readings |
 | Steps, distance | Ring's log, 15-min buckets | |
 | Battery | Read at each sync | Our own `battery_log` table |
 

@@ -3,8 +3,9 @@
 The page is a single static file with the data embedded: no server, no
 network, nothing leaves the laptop. Rebuild it after every sync.
 
-Resting HR (our definition): the lowest 30-minute average heart rate between
-00:00 and 08:00 local time, from at least 4 readings in that 30-minute window.
+Resting HR (our definition): the lowest 60-minute average heart rate between
+00:00 and 08:00 local time, from at least 3 readings in that window. Sized for
+the ring's 15-minute interval (set in QRing to save battery).
 
 A night belongs to the day you wake up. Asleep = light + deep + REM (not awake).
 Overnight SpO2 = mean of the hourly (low+high)/2 values inside the sleep session.
@@ -39,12 +40,12 @@ def parse_ts(value: str, ring_wall: bool = False) -> datetime:
 
 
 def resting_hr(readings: list[tuple[datetime, int]]) -> float | None:
-    """Lowest 30-min mean in the 00:00-08:00 window of one local day."""
+    """Lowest 60-min mean in the 00:00-08:00 window of one local day."""
     night = [(t, v) for t, v in readings if t.hour < 8]
     best = None
     for i, (t0, _) in enumerate(night):
-        window = [v for t, v in night[i:] if t - t0 < timedelta(minutes=30)]
-        if len(window) >= 4:
+        window = [v for t, v in night[i:] if t - t0 < timedelta(minutes=60)]
+        if len(window) >= 3:
             mean = sum(window) / len(window)
             best = mean if best is None else min(best, mean)
     return round(best, 1) if best is not None else None
