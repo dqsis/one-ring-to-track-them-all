@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+# Raw health data stays local, never in git
+data/
+*.sqlite
+*.db

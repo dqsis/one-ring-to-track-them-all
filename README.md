@@ -1,0 +1,56 @@
+# One ring to rule them all
+
+Pull health data off my Colmi R02 smart ring over Bluetooth, keep it in a local SQLite file, and show it on a local dashboard. No vendor app, no cloud. Feeds the weekly reviews in my Obsidian vault (`Life 2.0/Health and fitness/Project - Ring data to vault.md`).
+
+Built on the community client [colmi_r02_client](https://github.com/tahnok/colmi_r02_client), pinned to commit `19e70aa` (newer than the PyPI release: it adds steps and SQLite sync).
+
+## Daily use
+
+```sh
+ring          # sync the ring, then rebuild and open the dashboard
+ring sync     # only pull new data
+ring dash     # only rebuild and open the dashboard (no Bluetooth)
+ring probe    # read-only check: device info, battery, HR settings
+```
+
+`ring` is symlinked into `~/.local/bin`. A sync takes about a minute: most of it is finding and connecting to the ring.
+
+Rules:
+
+- **Sync at least every 2–3 days.** The ring's memory is limited; older data is overwritten. The dashboard turns the "last sync" text orange after 3 days.
+- **Only one thing can be connected to the ring at a time.** If QRing on the phone is connected, the laptop can't see the ring.
+- **Don't let the OS auto-connect.** The ring is untrusted in BlueZ (`bluetoothctl untrust <address>`) so the client can make its own connection.
+
+## What's measured
+
+| Metric | Source | Notes |
+|---|---|---|
+| Heart rate | Ring's log, every 5 min | Interval set on 2026-12-07 (`set_heart_rate_log_settings`) |
+| Resting HR | Derived | Lowest 30-min average between 00:00 and 08:00 local time, from ≥ 4 readings |
+| Steps, distance | Ring's log, 15-min buckets | |
+| Battery | Read at each sync | Our own `battery_log` table |
+| Sleep, SpO2 history | Not yet | The client doesn't read these. Gadgetbridge's Colmi code shows the protocol; a candidate next step |
+
+The ring stores time in UTC (each sync sets its clock to UTC). The dashboard shows Europe/Stockholm time.
+
+## Files
+
+- `ring_data/connect.py`: `PatientClient`. Finds the ring by its advertised name (set `RING_ADDRESS` to pin one). The stock client fails with `BleakDeviceNotFoundError` on this ring: it skips the scan and its connect timeout is too short. This scans first and allows 45 s.
+- `ring_data/sync.py`: pulls data since the last sync (or 7 days back the first time) into `data/ring.sqlite`.
+- `ring_data/dashboard.py` + `dashboard_template.html`: builds `data/dashboard.html`, one static file with the data embedded. No server, no network. `RING_DB` / `RING_OUT` override the paths (handy for testing).
+- `data/`: git-ignored. Health data never goes in git or the vault.
+
+## Setup (fresh machine)
+
+Requires Python 3.11–3.13 (`mise.toml` pins 3.12).
+
+```sh
+mise install
+$(mise which python) -m venv .venv
+.venv/bin/pip install -r requirements.txt
+ln -s "$PWD/ring" ~/.local/bin/ring
+```
+
+## About this ring
+
+It advertises as `COLMI Ring 2` (hardware `RT12CR2_V1.0`, firmware `RT12CR2_1.00.02_260929`). `colmi_r02_util scan` doesn't list it, but it speaks the R02 protocol (UART service `6E40FFF0-…`).

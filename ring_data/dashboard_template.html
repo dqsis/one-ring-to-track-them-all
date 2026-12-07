@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One ring to rule them all</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f6f4;
+  --surface-1: #ffffff;
+  --border: #e4e4e0;
+  --grid: #ececea;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --series-1: #257de0;
+  --warning: #b86e00;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #111111;
+    --surface-1: #191919;
+    --border: #2c2c2c;
+    --grid: #262626;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --series-1: #338ced;
+    --warning: #e0a030;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  min-height: 100vh; padding: 28px clamp(16px, 4vw, 48px) 48px;
+}
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; margin-bottom: 20px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.meta { color: var(--text-secondary); font-size: 13px; }
+.stale { color: var(--warning); font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; }
+.tile { padding: 14px 16px; }
+.tile .label { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.tile .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .value small { font-size: 14px; font-weight: 400; color: var(--text-secondary); margin-left: 3px; }
+.tile .sub { color: var(--text-secondary); font-size: 12px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.card { padding: 16px 18px 12px; margin-bottom: 16px; position: relative; }
+.card h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.card .desc { color: var(--text-secondary); font-size: 12px; margin: 2px 0 8px; }
+.card-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.seg button { border: 0; background: transparent; color: var(--text-secondary); padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--grid); color: var(--text-primary); font-weight: 600; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.empty { color: var(--text-secondary); padding: 36px 0; text-align: center; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 7px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 2; }
+.tip b { font-size: 14px; font-variant-numeric: tabular-nums; }
+details { margin-top: 4px; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin-top: 10px; font-variant-numeric: tabular-nums; font-size: 13px; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--text-secondary); font-weight: 500; }
+.note { color: var(--text-secondary); font-size: 12px; margin-top: 20px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>One ring to rule them all</h1>
+    <div class="meta" id="meta"></div>
+  </header>
+
+  <section class="tiles" id="tiles"></section>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h2>Heart rate</h2>
+        <div class="desc">Logged by the ring every 5 minutes. Gaps mean the ring was off or charging.</div>
+      </div>
+      <div class="seg" role="group" aria-label="Range">
+        <button data-range="1" aria-pressed="true">24 h</button>
+        <button data-range="7" aria-pressed="false">7 days</button>
+      </div>
+    </div>
+    <div id="hrChart"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Resting heart rate</h2>
+      <div class="desc">Lowest 30-minute average between 00:00 and 08:00. Last 30 days.</div>
+      <div id="restChart"></div>
+    </div>
+    <div class="card">
+      <h2>Steps</h2>
+      <div class="desc">Daily total. Last 30 days.</div>
+      <div id="stepsChart"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Daily table</summary>
+      <div id="table"></div>
+    </details>
+  </div>
+
+  <p class="note">Built from the local database on this laptop. Nothing here leaves the machine. Sleep and SpO2 history are not read from the ring yet.</p>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const fmtTime = (d) => d.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
+const fmtDay = (d) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const fmtDayShort = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const parseDay = (s) => new Date(s + "T12:00:00");
+const nf = new Intl.NumberFormat("en-GB");
+
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ---------- header + tiles ----------
+function ago(iso) {
+  const h = (Date.now() - new Date(iso)) / 36e5;
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} min ago`;
+  if (h < 48) return `${Math.round(h)} h ago`;
+  return `${Math.round(h / 24)} days ago`;
+}
+(function header() {
+  const parts = [];
+  if (DATA.lastSync) {
+    const stale = (Date.now() - new Date(DATA.lastSync)) / 864e5 >= 3;
+    parts.push(`Last sync <span class="${stale ? "stale" : ""}">${ago(DATA.lastSync)}</span>${stale ? " · sync soon, the ring's memory is limited" : ""}`);
+  }
+  parts.push(`Built ${fmtDay(new Date(DATA.generated))} ${fmtTime(new Date(DATA.generated))}`);
+  $("meta").innerHTML = parts.join(" · ");
+
+  const days = DATA.days;
+  const today = days[days.length - 1];
+  const lastRest = [...days].reverse().find((d) => d.resting != null);
+  const restVals = days.map((d) => d.resting).filter((v) => v != null);
+  const restAvg = restVals.length ? restVals.reduce((a, b) => a + b, 0) / restVals.length : null;
+  const tiles = [
+    ["Resting HR", lastRest ? Math.round(lastRest.resting) : "–", "bpm",
+      lastRest ? `${fmtDay(parseDay(lastRest.date))}${restAvg ? ` · 30-day avg ${Math.round(restAvg)}` : ""}` : "Needs a night of data"],
+    ["Latest HR", DATA.latestHr ? DATA.latestHr.bpm : "–", "bpm",
+      DATA.latestHr ? ago(DATA.latestHr.at) : "No readings yet"],
+    ["Steps today", today.steps != null ? nf.format(today.steps) : "–", "",
+      today.km != null ? `${today.km.toFixed(1)} km` : "No data yet"],
+    ["Ring battery", DATA.battery ? DATA.battery.level : "–", "%",
+      DATA.battery ? `${DATA.battery.charging ? "Charging · " : ""}at last sync` : ""],
+  ];
+  $("tiles").innerHTML = tiles.map(([l, v, u, s]) =>
+    `<div class="tile"><div class="label">${l}</div><div class="value">${v}${v === "–" ? "" : `<small>${u}</small>`}</div><div class="sub">${s}</div></div>`).join("");
+})();
+
+// ---------- shared chart scaffolding ----------
+function niceTicks(lo, hi, n = 4) {
+  const span = hi - lo || 1;
+  const step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0);
+  const t = [];
+  const top = Math.ceil(hi / step) * step;
+  for (let v = Math.floor(lo / step) * step; v <= top + 1e-9; v += step) t.push(+v.toFixed(6));
+  return t;
+}
+
+function frame(container, height = 220) {
+  container.innerHTML = "";
+  const W = container.clientWidth || 600, H = height;
+  const m = { t: 10, r: 8, b: 24, l: 38 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img" }, container);
+  const tip = document.createElement("div");
+  tip.className = "tip";
+  container.style.position = "relative";
+  container.appendChild(tip);
+  return { svg, tip, W, H, m, iw: W - m.l - m.r, ih: H - m.t - m.b };
+}
+
+function yAxis(f, ticks, y, fmt = (v) => v) {
+  for (const v of ticks) {
+    el("line", { x1: f.m.l, x2: f.W - f.m.r, y1: y(v), y2: y(v), class: "gridline" }, f.svg);
+    el("text", { x: f.m.l - 8, y: y(v) + 4, "text-anchor": "end" }, f.svg).textContent = fmt(v);
+  }
+}
+
+function showTip(f, x, y, html) {
+  f.tip.innerHTML = html;
+  f.tip.style.display = "block";
+  const tw = f.tip.offsetWidth;
+  const left = Math.min(Math.max(x - tw / 2, 0), f.W - tw);
+  f.tip.style.left = `${left}px`;
+  f.tip.style.top = `${Math.max(y - f.tip.offsetHeight - 12, 0)}px`;
+}
+
+function empty(container, msg) { container.innerHTML = `<div class="empty">${msg}</div>`; }
+
+// ---------- heart rate line ----------
+let hrRange = 1;
+function drawHr() {
+  const box = $("hrChart");
+  const now = Date.now(), from = now - hrRange * 864e5;
+  const pts = DATA.hr.filter(([t]) => t >= from);
+  if (!pts.length) return empty(box, "No heart rate readings in this range yet. Wear the ring, then sync.");
+  const f = frame(box, 240);
+  const vals = pts.map((p) => p[1]);
+  const ticks = niceTicks(Math.min(...vals) - 5, Math.max(...vals) + 5);
+  const lo = ticks[0], hi = ticks[ticks.length - 1];
+  const x = (t) => f.m.l + ((t - from) / (now - from)) * f.iw;
+  const y = (v) => f.m.t + f.ih - ((v - lo) / (hi - lo)) * f.ih;
+  yAxis(f, ticks, y);
+
+  // x ticks: every 3 h for 24 h, every day for 7 days
+  const step = hrRange === 1 ? 3 * 36e5 : 864e5;
+  const start = new Date(from); start.setMinutes(0, 0, 0);
+  if (hrRange === 1) start.setHours(Math.ceil(start.getHours() / 3) * 3); else { start.setHours(24); }
+  for (let t = +start; t <= now; t += step) {
+    el("text", { x: x(t), y: f.H - 6, "text-anchor": "middle" }, f.svg).textContent =
+      hrRange === 1 ? fmtTime(new Date(t)) : fmtDayShort(new Date(t));
+  }
+
+  // line, broken where readings are > 15 min apart
+  let d = "", prev = null;
+  for (const [t, v] of pts) {
+    d += `${prev == null || t - prev > 15 * 6e4 ? "M" : "L"}${x(t).toFixed(1)},${y(v).toFixed(1)}`;
+    prev = t;
+  }
+  el("path", { d, fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+
+  const cross = el("line", { y1: f.m.t, y2: f.m.t + f.ih, stroke: "var(--text-secondary)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" }, f.svg);
+  const dot = el("circle", { r: 5, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, f.svg);
+  const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.iw, height: f.ih, fill: "transparent" }, f.svg);
+  const scale = () => f.W / f.svg.getBoundingClientRect().width;
+  hit.addEventListener("pointermove", (e) => {
+    const px = (e.clientX - f.svg.getBoundingClientRect().left) * scale();
+    const t = from + ((px - f.m.l) / f.iw) * (now - from);
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    const bx = x(best[0]), by = y(best[1]);
+    for (const n of [cross, dot]) n.setAttribute("visibility", "visible");
+    cross.setAttribute("x1", bx); cross.setAttribute("x2", bx);
+    dot.setAttribute("cx", bx); dot.setAttribute("cy", by);
+    const s = 1 / scale();
+    showTip(f, bx * s, by * s, `<b>${best[1]}</b> bpm<br>${fmtDay(new Date(best[0]))} ${fmtTime(new Date(best[0]))}`);
+  });
+  hit.addEventListener("pointerleave", () => {
+    for (const n of [cross, dot]) n.setAttribute("visibility", "hidden");
+    f.tip.style.display = "none";
+  });
+}
+document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+  hrRange = +b.dataset.range;
+  document.querySelectorAll(".seg button").forEach((o) => o.setAttribute("aria-pressed", o === b));
+  drawHr();
+}));
+
+// ---------- daily charts (shared x = days) ----------
+function dayChart(box, key, kind, fmt, unit) {
+  const days = DATA.days;
+  const vals = days.map((d) => d[key]).filter((v) => v != null);
+  if (!vals.length) return empty(box, kind === "bar" ? "No step data yet." : "Needs at least one night wearing the ring.");
+  const f = frame(box, 200);
+  const lo0 = kind === "bar" ? 0 : Math.min(...vals) - 3, hi0 = Math.max(...vals) + (kind === "bar" ? 0 : 3);
+  const ticks = niceTicks(lo0, hi0);
+  const lo = ticks[0], hi = ticks[ticks.length - 1];
+  const band = f.iw / days.length;
+  const x = (i) => f.m.l + band * i + band / 2;
+  const y = (v) => f.m.t + f.ih - ((v - lo) / (hi - lo)) * f.ih;
+  yAxis(f, ticks, y, (v) => (kind === "bar" && v >= 1000 ? `${v / 1000}k` : v));
+  days.forEach((d, i) => {
+    if (i % 7 === (days.length - 1) % 7)
+      el("text", { x: x(i), y: f.H - 6, "text-anchor": "middle" }, f.svg).textContent = fmtDayShort(parseDay(d.date));
+  });
+
+  if (kind === "bar") {
+    const bw = Math.max(Math.min(band - 2, 18), 2);
+    days.forEach((d, i) => {
+      if (!d[key]) return;
+      const top = y(d[key]), base = y(0), h = base - top, r = Math.min(4, bw / 2, h);
+      el("path", { fill: "var(--series-1)", d:
+        `M${x(i) - bw / 2},${base}V${top + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${base}Z` }, f.svg);
+    });
+  } else {
+    let d = "", gap = true;
+    days.forEach((day, i) => {
+      if (day[key] == null) { gap = true; return; }
+      d += `${gap ? "M" : "L"}${x(i).toFixed(1)},${y(day[key]).toFixed(1)}`; gap = false;
+    });
+    el("path", { d, fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round" }, f.svg);
+    days.forEach((day, i) => {
+      if (day[key] != null) el("circle", { cx: x(i), cy: y(day[key]), r: 4, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2 }, f.svg);
+    });
+  }
+
+  const hl = el("rect", { y: f.m.t, height: f.ih, width: band, fill: "var(--grid)", opacity: 0.6, visibility: "hidden" }, f.svg);
+  f.svg.insertBefore(hl, f.svg.querySelector("path"));
+  const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.iw, height: f.ih, fill: "transparent" }, f.svg);
+  const scale = () => f.W / f.svg.getBoundingClientRect().width;
+  hit.addEventListener("pointermove", (e) => {
+    const px = (e.clientX - f.svg.getBoundingClientRect().left) * scale();
+    const i = Math.min(days.length - 1, Math.max(0, Math.floor((px - f.m.l) / band)));
+    const d = days[i];
+    hl.setAttribute("x", f.m.l + band * i); hl.setAttribute("visibility", "visible");
+    const s = 1 / scale();
+    showTip(f, x(i) * s, (d[key] != null ? y(d[key]) : f.m.t + f.ih / 2) * s,
+      `<b>${d[key] != null ? fmt(d[key]) : "–"}</b> ${d[key] != null ? unit : "no data"}<br>${fmtDay(parseDay(d.date))}`);
+  });
+  hit.addEventListener("pointerleave", () => { hl.setAttribute("visibility", "hidden"); f.tip.style.display = "none"; });
+}
+
+// ---------- table ----------
+function table() {
+  const rows = [...DATA.days].reverse().filter((d) => d.readings || d.steps != null);
+  if (!rows.length) return empty($("table"), "No data yet.");
+  const c = (v, f = (x) => x) => (v == null ? "–" : f(v));
+  $("table").innerHTML = `<table><thead><tr><th>Day</th><th>Resting HR</th><th>Min</th><th>Avg</th><th>Max</th><th>HR readings</th><th>Steps</th><th>Km</th></tr></thead><tbody>${
+    rows.map((d) => `<tr><td>${fmtDay(parseDay(d.date))}</td><td>${c(d.resting, Math.round)}</td><td>${c(d.min)}</td><td>${c(d.avg)}</td><td>${c(d.max)}</td><td>${d.readings}</td><td>${c(d.steps, (v) => nf.format(v))}</td><td>${c(d.km, (v) => v.toFixed(1))}</td></tr>`).join("")
+  }</tbody></table>`;
+}
+
+function drawAll() {
+  drawHr();
+  dayChart($("restChart"), "resting", "line", (v) => Math.round(v), "bpm");
+  dayChart($("stepsChart"), "steps", "bar", (v) => nf.format(v), "steps");
+}
+drawAll();
+table();
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawAll, 150); });
+</script>
+</body>
+</html>

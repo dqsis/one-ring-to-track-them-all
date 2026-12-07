@@ -1,0 +1,112 @@
+"""Build data/dashboard.html from data/ring.sqlite and open it.
+
+The page is a single static file with the data embedded: no server, no
+network, nothing leaves the laptop. Rebuild it after every sync.
+
+Resting HR (our definition): the lowest 30-minute average heart rate between
+00:00 and 08:00 local time, from at least 4 readings in that 30-minute window.
+"""
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DB_PATH = Path(os.environ.get("RING_DB", DATA_DIR / "ring.sqlite"))
+OUT_PATH = Path(os.environ.get("RING_OUT", DATA_DIR / "dashboard.html"))
+TEMPLATE = Path(__file__).resolve().parent / "dashboard_template.html"
+TZ = ZoneInfo("Europe/Stockholm")
+DAYS_SHOWN = 30
+HR_DAYS_SHOWN = 7
+
+
+def parse_ts(value: str) -> datetime:
+    ts = datetime.fromisoformat(value)
+    if ts.tzinfo is None:  # upstream stores naive UTC
+        ts = ts.replace(tzinfo=ZoneInfo("UTC"))
+    return ts.astimezone(TZ)
+
+
+def resting_hr(readings: list[tuple[datetime, int]]) -> float | None:
+    """Lowest 30-min mean in the 00:00-08:00 window of one local day."""
+    night = [(t, v) for t, v in readings if t.hour < 8]
+    best = None
+    for i, (t0, _) in enumerate(night):
+        window = [v for t, v in night[i:] if t - t0 < timedelta(minutes=30)]
+        if len(window) >= 4:
+            mean = sum(window) / len(window)
+            best = mean if best is None else min(best, mean)
+    return round(best, 1) if best is not None else None
+
+
+def load() -> dict:
+    con = sqlite3.connect(DB_PATH)
+    hr = [(parse_ts(t), v) for t, v in con.execute("SELECT timestamp, reading FROM heart_rates ORDER BY timestamp")]
+    sport = [(parse_ts(t), s, d) for t, s, d in con.execute("SELECT timestamp, steps, distance FROM sport_details")]
+    try:
+        battery = con.execute("SELECT timestamp, level, charging FROM battery_log ORDER BY timestamp DESC LIMIT 1").fetchone()
+    except sqlite3.OperationalError:
+        battery = None
+    last_sync = con.execute("SELECT max(timestamp) FROM syncs").fetchone()[0]
+    con.close()
+
+    today = datetime.now(TZ).date()
+    first_day = today - timedelta(days=DAYS_SHOWN - 1)
+
+    hr_by_day: dict[date, list] = defaultdict(list)
+    for t, v in hr:
+        hr_by_day[t.date()].append((t, v))
+    steps_by_day: dict[date, int] = defaultdict(int)
+    dist_by_day: dict[date, int] = defaultdict(int)
+    for t, s, d in sport:
+        steps_by_day[t.date()] += s
+        dist_by_day[t.date()] += d
+
+    days = []
+    for i in range(DAYS_SHOWN):
+        d = first_day + timedelta(days=i)
+        vals = [v for _, v in hr_by_day.get(d, [])]
+        days.append({
+            "date": d.isoformat(),
+            "resting": resting_hr(hr_by_day.get(d, [])),
+            "min": min(vals) if vals else None,
+            "max": max(vals) if vals else None,
+            "avg": round(sum(vals) / len(vals)) if vals else None,
+            "readings": len(vals),
+            "steps": steps_by_day.get(d, 0) if d in steps_by_day else None,
+            "km": round(dist_by_day[d] / 1000, 2) if d in dist_by_day else None,
+        })
+
+    hr_since = datetime.now(TZ) - timedelta(days=HR_DAYS_SHOWN)
+    hr_points = [[int(t.timestamp() * 1000), v] for t, v in hr if t >= hr_since]
+
+    return {
+        "generated": datetime.now(TZ).isoformat(timespec="minutes"),
+        "lastSync": parse_ts(last_sync).isoformat(timespec="minutes") if last_sync else None,
+        "battery": {"level": battery[1], "charging": bool(battery[2]),
+                    "at": parse_ts(battery[0]).isoformat(timespec="minutes")} if battery else None,
+        "latestHr": {"bpm": hr[-1][1], "at": hr[-1][0].isoformat(timespec="minutes")} if hr else None,
+        "days": days,
+        "hr": hr_points,
+    }
+
+
+def build(open_browser: bool = True) -> Path:
+    if not DB_PATH.exists():
+        sys.exit(f"No database at {DB_PATH}. Run a sync first.")
+    payload = json.dumps(load()).replace("</", "<\\/")
+    OUT_PATH.write_text(TEMPLATE.read_text().replace("/*__DATA__*/null", payload))
+    print(f"Dashboard: {OUT_PATH}")
+    if open_browser:
+        subprocess.Popen(["xdg-open", str(OUT_PATH)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return OUT_PATH
+
+
+if __name__ == "__main__":
+    build(open_browser="--no-open" not in sys.argv)
