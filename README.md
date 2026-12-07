@@ -19,6 +19,7 @@ Rules:
 
 - **Sync at least every 2–3 days.** The ring's memory is limited; older data is overwritten. The dashboard turns the "last sync" text orange after 3 days.
 - **Only one thing can be connected to the ring at a time.** If QRing on the phone is connected, the laptop can't see the ring.
+- **Laptop not paired, BlueZ told not to force pairing.** The ring also presents a HID (input) service. BlueZ then tries to upgrade the connection to a paired one; a ring paired to the phone (QRing) refuses and hangs up during service discovery (`failed to discover services, device disconnected`; journal shows `hog-lib` read errors). Fix: `LEAutoSecurity=false` in `/etc/bluetooth/input.conf`, then `sudo systemctl restart bluetooth`. Already-paired keyboards and mice are unaffected. The laptop doesn't need to be paired with the ring, so QRing keeps its pairing.
 - **Don't let the OS auto-connect.** The ring is untrusted in BlueZ (`bluetoothctl untrust <address>`) so the client can make its own connection.
 
 ## What's measured
