@@ -42,6 +42,7 @@ The ring's clock runs on Stockholm time (each sync sets it), the same as Gadgetb
 - `tests/`: parser tests (`.venv/bin/python -m unittest`).
 - `ring_data/sync.py`: pulls data since the last sync (or 7 days back the first time) into `data/ring.sqlite`.
 - `ring_data/dashboard.py` + `dashboard_template.html`: builds `data/dashboard.html`, one static file with the data embedded. No server, no network. `RING_DB` / `RING_OUT` override the paths (handy for testing).
+- `tools/sample_data.py`: writes `data/sample.sqlite`, 30 days of made-up data, to try the dashboard without a ring: `.venv/bin/python -m tools.sample_data && RING_DB=data/sample.sqlite RING_SAMPLE=1 .venv/bin/python -m ring_data.dashboard`. `RING_SAMPLE=1` labels the page and every card "Sample data".
 - `data/`: git-ignored. Health data never goes in git or the vault.
 
 ## Setup (fresh machine)

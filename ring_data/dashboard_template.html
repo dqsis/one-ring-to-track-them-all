@@ -48,6 +48,9 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content:
 h1 { font-size: 20px; font-weight: 600; margin: 0; }
 .meta { color: var(--text-secondary); font-size: 13px; }
 .stale { color: var(--warning); font-weight: 600; }
+.sample-mode .card { padding-bottom: 28px; }
+.sample-mode .card::after { content: "Sample data"; position: absolute; right: 14px; bottom: 8px; font-size: 11px; font-weight: 600; color: var(--warning); letter-spacing: .03em; }
+.sample { display: inline-block; margin-left: 10px; padding: 2px 8px; border: 1px solid var(--warning); color: var(--warning); border-radius: 5px; font-size: 12px; font-weight: 600; vertical-align: 3px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; }
 .tile { padding: 14px 16px; }
@@ -177,6 +180,8 @@ function ago(iso) {
   return `${Math.round(h / 24)} days ago`;
 }
 (function header() {
+  if (DATA.sample) document.querySelector(".viz-root").classList.add("sample-mode");
+  if (DATA.sample) document.querySelector("h1").insertAdjacentHTML("beforeend", '<span class="sample">Sample data, not real readings</span>');
   const parts = [];
   if (DATA.lastSync) {
     const stale = (Date.now() - new Date(DATA.lastSync)) / 864e5 >= 3;

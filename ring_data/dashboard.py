@@ -120,6 +120,7 @@ def load() -> dict:
 
     return {
         "generated": datetime.now(TZ).isoformat(timespec="minutes"),
+        "sample": os.environ.get("RING_SAMPLE") == "1",
         "lastSync": parse_ts(last_sync).isoformat(timespec="minutes") if last_sync else None,
         "battery": {"level": battery[1], "charging": bool(battery[2]),
                     "at": parse_ts(battery[0]).isoformat(timespec="minutes")} if battery else None,
